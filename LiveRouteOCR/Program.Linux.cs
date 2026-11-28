@@ -29,8 +29,10 @@ partial class LiveRouteOCR
         public int bit_gravity;
         public int win_gravity;
         public int backing_store;
-        public uint backing_planes;
-        public uint backing_pixel;
+        // C: unsigned long (8 bytes on 64-bit). uint shifted every later field by 8 bytes,
+        // so map_state was never IsViewable and the game window was never found.
+        public UIntPtr backing_planes;
+        public UIntPtr backing_pixel;
         public int save_under;
         public IntPtr colormap;
         public int map_installed;
@@ -276,6 +278,8 @@ partial class LiveRouteOCR
                     if (!TryGetWindowAttributes(display, win, out var attrs)) continue;
                     if (attrs.map_state != IsViewable) continue;
                     var title = GetWindowTitle(display, win).Trim();
+                    // SDL PokeMMO sets no WM_NAME; fall back to WM_CLASS so it still shows up.
+                    if (string.IsNullOrWhiteSpace(title)) title = GetWindowClass(display, win).Trim();
                     if (string.IsNullOrWhiteSpace(title)) continue;
                     uint pid = GetWindowPid(display, win);
                     results.Add(new WindowInfo { Handle = win, Pid = (int)pid, Title = title });
@@ -315,6 +319,9 @@ partial class LiveRouteOCR
             return true;
         var cls = GetWindowClass(display, h);
         if (!string.IsNullOrEmpty(cls) && cls.StartsWith("GLFW", StringComparison.OrdinalIgnoreCase))
+            return true;
+        // Newer (SDL) builds set no WM_NAME; WM_CLASS is "PokeMMO" / "com.pokemmo.PokeMMO".
+        if (!string.IsNullOrEmpty(cls) && cls.IndexOf("pokemmo", StringComparison.OrdinalIgnoreCase) >= 0)
             return true;
         return false;
     }
@@ -372,11 +379,14 @@ partial class LiveRouteOCR
         if (display == IntPtr.Zero) return false;
         try
         {
-            var root = XDefaultRootWindow(display);
-            if (root == IntPtr.Zero) return false;
-            int absX = origin.X + rect.Left;
-            int absY = origin.Y + rect.Top;
-            IntPtr imagePtr = XGetImage(display, root, absX, absY, (uint)rect.Width, (uint)rect.Height, AllPlanes, ZPixmap);
+            // Capture from the game window itself (rect is client-relative). Reading the root window
+            // fails with a fatal BadMatch on rootless Xwayland (GNOME/KDE/Hyprland Wayland sessions).
+            // XGetImage also BadMatches if the box leaves the window, so clip it to the window.
+            if (!TryGetWindowAttributes(display, hWnd, out var attrs)) return false;
+            rect = Rectangle.Intersect(rect, new Rectangle(0, 0, attrs.width, attrs.height));
+            rect = Rectangle.Intersect(rect, new Rectangle(rect.X, rect.Y, target.Width, target.Height));
+            if (rect.Width <= 0 || rect.Height <= 0) return false;
+            IntPtr imagePtr = XGetImage(display, hWnd, rect.Left, rect.Top, (uint)rect.Width, (uint)rect.Height, AllPlanes, ZPixmap);
             if (imagePtr == IntPtr.Zero) return false;
             try
             {
