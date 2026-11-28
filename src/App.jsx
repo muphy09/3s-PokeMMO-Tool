@@ -4135,6 +4135,13 @@ function LiveBattlePanel({ onViewMon, onCompare }){
         for (const line of candLines) {
           const key = normalizeKey(line);
           let mon = getMon(key);
+          // OCR can't read the ♀/♂ after "Nidoran" ("Nidorand", "Nidoran?"), so it
+          // scores just under the fuzzy threshold. Gender is unknown: show both.
+          if (!mon && key.startsWith('nidoran')) {
+            fuzzySet.add('Nidoran♀');
+            fuzzySet.add('Nidoran♂');
+            continue;
+          }
           if (!mon) {
             let best = null;
             let bestScore = 0;
@@ -5486,6 +5493,13 @@ const marketResults = React.useMemo(() => {
         for (const line of candLines) {
           const key = normalizeKey(line);
           let mon = getMon(key);
+          // OCR can't read the ♀/♂ after "Nidoran" ("Nidorand", "Nidoran?"), so it
+          // scores just under the fuzzy threshold. Gender is unknown: show both.
+          if (!mon && key.startsWith('nidoran')) {
+            fuzzySet.add('Nidoran♀');
+            fuzzySet.add('Nidoran♂');
+            continue;
+          }
           if (!mon) {
             let best = null;
             let bestScore = 0;
